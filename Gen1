@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generator QR Voucher</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Short+Stack&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ungu: #dfa8f0;
+    --ungu-tua: #a055d0;
+    --kuning: #ffe58a;
+    --merah: #f0645f;
+    --coklat: #8b3a2f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: var(--ungu);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--coklat);
+  }
+  .card {
+    width: 100%;
+    max-width: 760px;
+    background: var(--kuning);
+    border-radius: 20px;
+    padding: 20px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.12);
+  }
+  h1 {
+    margin: 0 0 4px;
+    text-align: center;
+    font-size: 1.5rem;
+    color: var(--merah);
+    letter-spacing: 1px;
+  }
+  p.sub { margin: 0 0 16px; text-align: center; font-size: .9rem; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type="text"] {
+    width: 100%;
+    padding: 12px 14px;
+    font-size: 1rem;
+    border: 2px solid var(--ungu-tua);
+    border-radius: 10px;
+    background: #fff;
+    color: #333;
+  }
+  input[type="text"]:focus { outline: 3px solid rgba(160,85,208,.3); }
+  .preview { margin-top: 16px; }
+  canvas#voucher {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: 12px;
+    background: var(--ungu);
+  }
+  .url {
+    margin-top: 10px;
+    font-size: .75rem;
+    word-break: break-all;
+    opacity: .85;
+    min-height: 1em;
+  }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  button {
+    flex: 1;
+    padding: 12px;
+    border: 0;
+    border-radius: 10px;
+    font-size: .95rem;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--ungu-tua);
+    color: #fff;
+  }
+  button.sekunder { background: #fff; color: var(--ungu-tua); border: 2px solid var(--ungu-tua); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <h1>GIFT VOUCHER</h1>
+    <p class="sub">Isi nama, voucher + QR otomatis dibuat</p>
+
+    <label for="nama">Nama</label>
+    <input type="text" id="nama" placeholder="contoh: putri" autocomplete="off" autofocus>
+
+    <div class="preview">
+      <canvas id="voucher" width="1600" height="1135"></canvas>
+      <div class="url" id="url"></div>
+      <div class="actions">
+        <button id="unduh" disabled>Unduh Voucher (PNG)</button>
+        <button id="salin" class="sekunder" disabled>Salin Link</button>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script>
+    var BASE_URL = "https://voc-bsgladys.vercel.app?nama=";
+
+    var C = {
+      ungu: "#dfa8f0", unguTua: "#a055d0", kuning: "#ffe58a", krem: "#fdf7e9",
+      merah: "#f0645f", coklat: "#8b3a2f", oranye: "#ffb64d", pink: "#f07a6f"
+    };
+    var FONT_JUDUL = "Anton, Impact, 'Arial Black', sans-serif";
+    var FONT_TULIS = "'Short Stack', 'Comic Sans MS', 'Chalkboard SE', cursive";
+
+    var canvas = document.getElementById("voucher");
+    var ctx = canvas.getContext("2d");
+    var input = document.getElementById("nama");
+    var urlEl = document.getElementById("url");
+    var btnUnduh = document.getElementById("unduh");
+    var btnSalin = document.getElementById("salin");
+    var currentUrl = "";
+
+    /* ---------- helper gambar ---------- */
+    function rrect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+    function poly(pts, fill) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    function star(cx, cy, r, color) {
+      ctx.beginPath();
+      for (var i = 0; i < 10; i++) {
+        var rad = i % 2 === 0 ? r : r * 0.45;
+        var a = -Math.PI / 2 + i * Math.PI / 5;
+        ctx.lineTo(cx + rad * Math.cos(a), cy + rad * Math.sin(a));
+      }
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    function spaced(text, cx, y, spacing, font, color, spaceW) {
+      ctx.font = font;
+      ctx.fillStyle = color;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      var chars = text.split("");
+      var widths = chars.map(function (ch) { return ch === " " ? spaceW : ctx.measureText(ch).width; });
+      var total = widths.reduce(function (a, b) { return a + b; }, 0) + spacing * (chars.length - 1);
+      var x = cx - total / 2;
+      chars.forEach(function (ch, i) {
+        if (ch !== " ") ctx.fillText(ch, x, y);
+        x += widths[i] + spacing;
+      });
+    }
+
+    /* ikon kado outline untuk pola latar */
+    function giftIcon(cx, cy) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = C.unguTua;
+      ctx.lineWidth = 6;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      rrect(-58, -8, 116, 28, 4); ctx.stroke();      // tutup
+      rrect(-52, 20, 104, 42, 4); ctx.stroke();      // badan
+      ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(0, 62); ctx.stroke(); // pita tegak
+      ctx.beginPath(); ctx.moveTo(-52, 41); ctx.lineTo(52, 41); ctx.stroke(); // pita datar
+      ctx.beginPath(); ctx.ellipse(-20, -26, 20, 16, -0.3, 0, Math.PI * 2); ctx.stroke(); // pita kiri
+      ctx.beginPath(); ctx.ellipse(20, -26, 20, 16, 0.3, 0, Math.PI * 2); ctx.stroke();   // pita kanan
+      ctx.restore();
+    }
+
+    /* kotak kado berwarna */
+    function giftBox(cx, cy, w, h, d, rot, main, dark, light, ribbon) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rot);
+      var rw = w * 0.2;
+      // sisi kanan
+      poly([[w/2, -h/2], [w/2 + d, -h/2 - d], [w/2 + d, h/2 - d], [w/2, h/2]], dark);
+      // atas
+      poly([[-w/2, -h/2], [-w/2 + d, -h/2 - d], [w/2 + d, -h/2 - d], [w/2, -h/2]], light);
+      // depan
+      ctx.fillStyle = main;
+      ctx.fillRect(-w/2, -h/2, w, h);
+      // pita depan
+      ctx.fillStyle = ribbon;
+      ctx.fillRect(-rw/2, -h/2, rw, h);
+      // pita atas
+      poly([[-rw/2, -h/2], [-rw/2 + d, -h/2 - d], [rw/2 + d, -h/2 - d], [rw/2, -h/2]], ribbon);
+      // pita samping
+      poly([[w/2, -h/2 + h*0.4], [w/2 + d, -h/2 + h*0.4 - d], [w/2 + d, -h/2 + h*0.6 - d], [w/2, -h/2 + h*0.6]], ribbon);
+      // simpul
+      var bx = d / 2, by = -h / 2 - d / 2 - 2;
+      ctx.fillStyle = ribbon;
+      ctx.beginPath(); ctx.ellipse(bx - 14, by - 8, 15, 10, -0.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(bx + 14, by - 8, 15, 10, 0.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(bx, by - 2, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    function confetti(list) {
+      list.forEach(function (p) {
+        ctx.save();
+        ctx.translate(p[0], p[1]);
+        ctx.rotate(p[4]);
+        ctx.fillStyle = p[5];
+        ctx.fillRect(-p[2] / 2, -p[3] / 2, p[2], p[3]);
+        ctx.restore();
+      });
+    }
+
+    /* ---------- gambar voucher ---------- */
+    function drawVoucher(url) {
+      var W = 1600, H = 1135;
+      ctx.clearRect(0, 0, W, H);
+
+      // latar ungu
+      ctx.fillStyle = C.ungu;
+      ctx.fillRect(0, 0, W, H);
+
+      // pola kado
+      var k;
+      for (k = 0; k < 6; k++) giftIcon(150 + 290 * k, 60);
+      for (k = 0; k < 6; k++) giftIcon(-3 + 290 * k, 1055);
+      [200, 490, 760].forEach(function (y) { giftIcon(30, y); });
+      [350, 640, 910].forEach(function (y) { giftIcon(1570, y); });
+
+      // tiket kuning
+      ctx.fillStyle = C.kuning;
+      ctx.fillRect(62, 145, 1478, 847);
+
+      // tepi bergelombang kiri & kanan
+      ctx.fillStyle = C.ungu;
+      for (k = 0; k < 6; k++) {
+        var y = 215 + 145 * k;
+        ctx.beginPath(); ctx.arc(62, y, 34, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(1540, y, 34, 0, Math.PI * 2); ctx.fill();
+      }
+      // takik atas & bawah
+      ctx.beginPath(); ctx.arc(383, 145, 60, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(383, 992, 60, 0, Math.PI * 2); ctx.fill();
+
+      // garis putus-putus
+      [255, 395, 535, 675, 815].forEach(function (y) {
+        ctx.fillRect(368, y, 32, y === 815 ? 65 : 70);
+      });
+
+      // panel krem
+      ctx.fillStyle = C.krem;
+      ctx.fillRect(500, 215, 940, 705);
+
+      // teks vertikal GIFT VOUCHER
+      ctx.save();
+      ctx.translate(203, 568);
+      ctx.rotate(-Math.PI / 2);
+      ctx.font = "92px " + FONT_JUDUL;
+      var tw = ctx.measureText("GIFT VOUCHER").width;
+      ctx.scale(Math.min(635 / tw, 1.4), 1);
+      ctx.fillStyle = C.merah;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("GIFT VOUCHER", 0, 0);
+      ctx.restore();
+
+      // bintang
+      star(208, 202, 24, C.coklat);
+      star(208, 932, 24, C.coklat);
+
+      // judul
+      spaced("BELI SAMA GLADYS", 972, 298, 20, "bold 50px " + FONT_TULIS, C.coklat, 34);
+
+      // bingkai QR
+      rrect(750, 378, 475, 474, 42);
+      ctx.fillStyle = C.krem; ctx.fill();
+      ctx.lineWidth = 11; ctx.strokeStyle = C.oranye; ctx.stroke();
+      rrect(775, 403, 423, 424, 30);
+      ctx.lineWidth = 3; ctx.strokeStyle = C.pink; ctx.stroke();
+
+      // QR
+      var qx = 830, qy = 457, qs = 310;
+      if (url) {
+        var qr = qrcode(0, "M");
+        qr.addData(url);
+        qr.make();
+        var n = qr.getModuleCount();
+        var s = qs / n;
+        ctx.fillStyle = "#000";
+        for (var r = 0; r < n; r++) {
+          for (var c = 0; c < n; c++) {
+            if (qr.isDark(r, c)) {
+              var x0 = Math.round(qx + c * s), x1 = Math.round(qx + (c + 1) * s);
+              var y0 = Math.round(qy + r * s), y1 = Math.round(qy + (r + 1) * s);
+              ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+            }
+          }
+        }
+      } else {
+        ctx.fillStyle = "#c9b99a";
+        ctx.font = "30px " + FONT_TULIS;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("Isi nama dulu", 985, 590);
+        ctx.fillText("untuk membuat QR", 985, 635);
+      }
+
+      // bunting di bawah kado merah
+      var flags = [
+        [[765, 458], [785, 452], [790, 472], "#ffb64d"],
+        [[792, 450], [812, 444], [815, 466], "#a055d0"],
+        [[820, 440], [840, 432], [843, 454], "#f0645f"],
+        [[848, 428], [868, 418], [868, 440], "#ffb64d"]
+      ];
+      flags.forEach(function (f) { poly([f[0], f[1], f[2]], f[3]); });
+
+      // kado
+      giftBox(770, 378, 76, 70, 26, -0.32, "#f0645f", "#d9504e", "#ff8680", "#a055d0");
+      giftBox(1238, 735, 56, 52, 20, 0.35, "#ffb64d", "#e08e2e", "#ffd27f", "#f0645f");
+      giftBox(1150, 815, 98, 78, 30, -0.18, "#a055d0", "#7c3aa8", "#b878e0", "#ffb64d");
+
+      // SCAN HERE
+      ctx.font = "30px " + FONT_TULIS;
+      ctx.fillStyle = C.coklat;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      var sx = 880;
+      "SCAN HERE".split("").forEach(function (ch) {
+        ctx.fillText(ch, sx, 892);
+        sx += ch === " " ? 18 : ctx.measureText(ch).width + 5;
+      });
+
+      // confetti
+      confetti([
+        [708, 322, 4, 12, 0.6, C.unguTua], [812, 312, 4, 12, 0.5, C.unguTua],
+        [712, 450, 4, 12, -0.5, C.unguTua], [1237, 625, 5, 14, 0.2, C.merah],
+        [1277, 604, 4, 12, 0.3, C.oranye], [1300, 678, 5, 14, -0.7, C.merah],
+        [1272, 648, 4, 10, 0.4, C.unguTua], [1315, 800, 5, 14, 0.7, C.merah],
+        [1262, 862, 5, 14, 0.6, C.merah], [1292, 835, 4, 10, 0.5, C.unguTua],
+        [1103, 930, 4, 12, 0.5, C.oranye], [1192, 932, 4, 12, 0.6, C.unguTua],
+        [1090, 876, 4, 12, 0.6, C.unguTua], [1226, 893, 5, 12, 0.5, C.oranye]
+      ]);
+    }
+
+    /* ---------- interaksi ---------- */
+    function update() {
+      var nama = input.value.trim();
+      if (!nama) {
+        currentUrl = "";
+        urlEl.textContent = "";
+        btnUnduh.disabled = true;
+        btnSalin.disabled = true;
+      } else {
+        currentUrl = BASE_URL + encodeURIComponent(nama);
+        urlEl.textContent = currentUrl;
+        btnUnduh.disabled = false;
+        btnSalin.disabled = false;
+      }
+      drawVoucher(currentUrl);
+    }
+
+    btnUnduh.addEventListener("click", function () {
+      var a = document.createElement("a");
+      var nama = input.value.trim().replace(/[^\w\-]+/g, "_") || "voucher";
+      a.download = "voucher-" + nama + ".png";
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+    });
+
+    btnSalin.addEventListener("click", function () {
+      if (!currentUrl) return;
+      var done = function () {
+        btnSalin.textContent = "Tersalin!";
+        setTimeout(function () { btnSalin.textContent = "Salin Link"; }, 1500);
+      };
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(currentUrl).then(done);
+      } else {
+        var t = document.createElement("textarea");
+        t.value = currentUrl;
+        document.body.appendChild(t);
+        t.select();
+        document.execCommand("copy");
+        document.body.removeChild(t);
+        done();
+      }
+    });
+
+    input.addEventListener("input", update);
+
+    update();
+    // gambar ulang setelah font Google selesai dimuat
+    if (document.fonts && document.fonts.load) {
+      Promise.all([
+        document.fonts.load("92px Anton"),
+        document.fonts.load("bold 50px 'Short Stack'")
+      ]).then(update).catch(function () {});
+    }
+  </script>
+</body>
+</html>
